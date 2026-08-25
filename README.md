@@ -16,6 +16,6 @@ access) — see that file's workflow section, and
 for the pandoc/LaTeX toolchain it needs.
 
 **Note (temporary):** `scripts/fetch_template.sh` is currently pinned to the
-`claude/read-md-session-context-l8mn96` branch of `research-note-template`
+`claude/latex-cls-cleanup-j4ql43` branch of `research-note-template`
 rather than `main` — see `SKILL.md`'s design-decisions section for why.
 Remove that pin once that branch's `.cls` cleanup merges to `main`.

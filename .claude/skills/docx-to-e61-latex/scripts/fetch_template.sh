@@ -25,7 +25,7 @@
 #
 # TEMPORARY BRANCH PIN: the .cls cleanup this skill was built and tested
 # against (embedded fonts via Path=./fonts/ for every font family, incl.
-# captions) lives on research-note-template's claude/read-md-session-context-l8mn96
+# captions) lives on research-note-template's claude/latex-cls-cleanup-j4ql43
 # branch, not yet merged to main. main's .cls currently sets the caption
 # font to bare "Arial" with no embedded path, which fails to compile
 # anywhere Arial isn't installed system-wide -- confirmed by pulling main
@@ -36,7 +36,7 @@ set -euo pipefail
 
 REPO_URL="${E61_TEMPLATE_REPO_URL:-https://github.com/e61-Institute/research-note-template.git}"
 CACHE_DIR="${E61_TEMPLATE_CACHE:-$HOME/.cache/docx-to-e61-latex/research-note-template}"
-BRANCH="${E61_TEMPLATE_BRANCH:-claude/read-md-session-context-l8mn96}"
+BRANCH="${E61_TEMPLATE_BRANCH:-claude/latex-cls-cleanup-j4ql43}"
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [[ -n "$REPO_ROOT" && -f "$REPO_ROOT/e61-research-note.cls" ]]; then

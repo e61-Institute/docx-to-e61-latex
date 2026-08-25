@@ -34,8 +34,13 @@ Confirmed by running the baseline conversion (no filter) on a test draft:
    immediately before or after an `Image`-only paragraph, and (b) starts with
    `Figure`/`Table`/`Box` + a number + a colon/dash, in bold or a Caption-ish style name.
    It strips that numbering prefix (the class's caption macro re-adds "Figure N:") and
-   emits a proper `\begin{figure}[h]\centering\includegraphics{...}\caption{...}
-   \label{fig:N}\end{figure}`.
+   emits a proper figure with the caption **above** the image (house style) inside a
+   minipage sized to the figure's actual display width, so the caption's left edge lines
+   up with the image's rather than the page's — single-panel figures are centred at half
+   the text width (theme61 charts are designed at that scale), while a paragraph with two
+   or more images placed side by side (independent charts an author placed together to
+   save space, not panels of one figure) spans close to the full text width, one minipage
+   per image, each with its own sequential label and caption.
 
 3. **Tables default to `longtable` with fragile `minipage` columns.** Every column comes
    out as `>{\raggedright\arraybackslash}p{...}`, and a merged header cell becomes

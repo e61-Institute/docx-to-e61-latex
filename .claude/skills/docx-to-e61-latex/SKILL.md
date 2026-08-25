@@ -152,7 +152,7 @@ because relying on a possibly-stale vendored `.cls` without anyone noticing
 is worse than the cost of a `git pull`.
 
 **Temporary: pinned to a branch, not `main`.** `fetch_template.sh` currently
-clones `research-note-template@claude/read-md-session-context-l8mn96`, not
+clones `research-note-template@claude/latex-cls-cleanup-j4ql43`, not
 the repo's default branch. That branch has the `.cls` cleanup (embedded
 fonts via `Path=./fonts/` for every font family) this skill was built and
 tested against; `main` still sets the caption font to bare `Arial` with no

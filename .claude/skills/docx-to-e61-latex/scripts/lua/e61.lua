@@ -484,13 +484,21 @@ local function process_blocks(blocks, meta_title)
         label = label,
       })
 
+      -- Single-panel figures are centred at half the text width, not full
+      -- width -- theme61 charts are designed at that scale. The caption
+      -- must sit above the image (house style) and left-align against the
+      -- image's own left edge, not the page's -- both requirements only
+      -- work together if caption and image share one box (a minipage) of
+      -- the figure's actual display width, since raggedright alone is
+      -- relative to whatever width it's typeset in.
       table.insert(out, pandoc.RawBlock("latex",
         "% TODO(figure source): no source chart matched for '" .. basename .. "' -- "
         .. "using the embedded raster as a placeholder. Relink to the theme61 "
         .. "save_e61() output (converted to PDF) before publishing.\n"
-        .. "\\begin{figure}[h]\n\\centering\n\\includegraphics[width=0.8\\textwidth]{"
-        .. src .. "}\n\\caption{" .. caption_text .. "}\n\\label{" .. label .. "}\n"
-        .. "\\end{figure}"))
+        .. "\\begin{figure}[h]\n\\centering\n\\begin{minipage}{0.5\\textwidth}\n"
+        .. "\\captionof{figure}{" .. caption_text .. "}\n\\label{" .. label .. "}\n"
+        .. "\\centering\n\\includegraphics[width=\\linewidth]{" .. src .. "}\n"
+        .. "\\end{minipage}\n\\end{figure}"))
 
       i = caption_idx and (caption_idx + 1) or (i + 1)
       goto continue
@@ -510,7 +518,11 @@ local function process_blocks(blocks, meta_title)
     local imgs = multi_image(b)
     if imgs then
       local n = #imgs
-      local width = string.format("%.2f", 0.92 / n)
+      -- A 2-panel figure (the common case) should span the full text
+      -- width, unlike a single-panel figure at half width -- 0.98/n per
+      -- panel gets there with just enough gap between panels to read as
+      -- separate figures rather than one.
+      local width = string.format("%.2f", 0.98 / n)
       local panels = {}
       for _, img in ipairs(imgs) do
         local label = "fig:" .. tostring(next_fig)
@@ -519,10 +531,14 @@ local function process_blocks(blocks, meta_title)
         local basename = stringify(img.src):gsub("^.*[/\\]", "")
         local src = basename:gsub("%.%w+$", "")
         table.insert(figure_manifest, { stem = src, caption = "", label = label })
-        table.insert(panels, "\\begin{minipage}{" .. width .. "\\textwidth}\n  \\centering\n"
-          .. "  \\includegraphics[width=\\linewidth]{" .. src .. "}\n"
+        -- Caption above the image (house style), left-aligned against the
+        -- panel's own left edge -- both panel and caption share this
+        -- minipage's width, same reasoning as the single-figure case above.
+        table.insert(panels, "\\begin{minipage}{" .. width .. "\\textwidth}\n"
           .. "  \\captionof{figure}{UNCAPTIONED FIGURE -- add a caption}\n"
-          .. "  \\label{" .. label .. "}\n\\end{minipage}")
+          .. "  \\label{" .. label .. "}\n"
+          .. "  \\centering\n  \\includegraphics[width=\\linewidth]{" .. src .. "}\n"
+          .. "\\end{minipage}")
       end
       table.insert(out, pandoc.RawBlock("latex",
         "% TODO(figure source): " .. n .. " charts placed side by side with no captions in "
