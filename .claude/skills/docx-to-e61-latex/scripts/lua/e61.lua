@@ -72,6 +72,27 @@ local function sole_image(block)
   return found
 end
 
+-- Does this Para/Plain consist of two or more Images and nothing else
+-- (ignoring whitespace)? Word authors commonly place related-but-distinct
+-- charts side by side in one paragraph purely to save vertical space --
+-- confirmed on a real note where two independent, differently-captioned
+-- charts sat in a single paragraph like this. Returns a list of Image
+-- inlines, or nil if this isn't that shape (including the single-image
+-- case, which sole_image already handles).
+local function multi_image(block)
+  if block.t ~= "Para" and block.t ~= "Plain" then return nil end
+  local found = {}
+  for _, inl in ipairs(block.content) do
+    if inl.t == "Image" then
+      table.insert(found, inl)
+    elseif inl.t ~= "Space" and inl.t ~= "SoftBreak" then
+      return nil
+    end
+  end
+  if #found >= 2 then return found end
+  return nil
+end
+
 -- Is this an empty/whitespace-only block? (pandoc sometimes leaves these
 -- from blank Word paragraphs between a figure and its caption)
 local function is_blank(block)
@@ -241,15 +262,71 @@ end
 -- ------------------------------------------------------------------
 
 local function process_blocks(blocks)
-  -- Drop everything before the first *top-level* (level-1, i.e. \section)
-  -- Header — that's front matter (title/author/key-points/JEL/
-  -- acknowledgements, which are typically a level-2+ "Key points" heading
-  -- or plain paragraphs), handled separately by extract_frontmatter.py.
-  local first_header = nil
-  for i, b in ipairs(blocks) do
-    if b.t == "Header" and b.level == 1 then first_header = i; break end
+  -- Drop the leading front-matter blocks (title/author/key-points/JEL/
+  -- acknowledgements) -- extract_frontmatter.py handles those separately,
+  -- straight from the .docx. Real drafts routinely have substantial
+  -- un-headed intro prose before their first numbered section (confirmed
+  -- converting a real note -- 13 paragraphs of genuine "Introduction" text
+  -- got silently eaten when this used to cut at the first Header), so the
+  -- cut point can't just be "the first level-1 Header". Instead,
+  -- extract_frontmatter.py records the exact text of the last paragraph it
+  -- consumed as front matter, and we drop blocks up to and including
+  -- whichever one matches that text -- see that script's file-header
+  -- comment for the full reasoning.
+  local boundary_text = nil
+  local boundary_path = os.getenv("E61_FRONTMATTER_BOUNDARY_FILE")
+  if boundary_path then
+    local f = io.open(boundary_path, "r")
+    if f then
+      local content = f:read("a")
+      f:close()
+      content = content:gsub("^%s+", ""):gsub("%s+$", "")
+      if content ~= "" then boundary_text = content end
+    end
   end
-  local start = first_header or 1
+
+  -- A List block's items aren't top-level Para/Plain blocks in pandoc's
+  -- AST, so if the boundary text is e.g. the last "Key points" bullet, it
+  -- lives inside a BulletList/OrderedList item -- check those too. Since we
+  -- can't split a list mid-item at this granularity (nor would we want to:
+  -- every bullet in that list is front matter, already extracted), a match
+  -- inside a list drops the *whole* list block.
+  local function list_contains_text(list_block, text)
+    for _, item in ipairs(list_block.content) do
+      for _, itemblock in ipairs(item) do
+        if (itemblock.t == "Para" or itemblock.t == "Plain") and stringify(itemblock.content) == text then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  local start = 1
+  if boundary_text then
+    for i, b in ipairs(blocks) do
+      if (b.t == "Para" or b.t == "Plain" or b.t == "Header") and stringify(b.content) == boundary_text then
+        start = i + 1
+        break
+      elseif (b.t == "BulletList" or b.t == "OrderedList") and list_contains_text(b, boundary_text) then
+        start = i + 1
+        break
+      end
+    end
+  end
+  if start == 1 then
+    -- No boundary file, or its text wasn't found verbatim in pandoc's own
+    -- parse (can happen if pandoc renders the paragraph differently, e.g.
+    -- a hyperlink inside it) -- fall back to the old heuristic rather than
+    -- emitting front matter twice in the body.
+    if boundary_text then
+      io.stderr:write("e61.lua: could not find frontmatter boundary text " ..
+        "in pandoc's parse -- falling back to cutting at the first level-1 Header\n")
+    end
+    for i, b in ipairs(blocks) do
+      if b.t == "Header" and b.level == 1 then start = i; break end
+    end
+  end
 
   local out = {}
   local i = start
@@ -316,6 +393,43 @@ local function process_blocks(blocks)
         .. "\\end{figure}"))
 
       i = caption_idx and (caption_idx + 1) or (i + 1)
+      goto continue
+    end
+
+    -- ---- Multi-image paragraphs (independent charts placed side by side)
+    -- No adjacent-caption matching here: when this shape has occurred (a
+    -- real note), none of the images had captions in the source at all, and
+    -- there's no reliable way to tell which of N adjacent caption-shaped
+    -- paragraphs (if any existed) belongs to which image. Each panel gets
+    -- its own sequential fig label and a placeholder caption to fill in by
+    -- hand, laid out with the class's own minipage pattern (see
+    -- research_note.tex's "Additional coefficient graphs" appendix figure)
+    -- rather than a true multi-panel subfigure, since these are typically
+    -- independent charts the author placed together to save space, not
+    -- panels of one figure.
+    local imgs = multi_image(b)
+    if imgs then
+      local n = #imgs
+      local width = string.format("%.2f", 0.92 / n)
+      local panels = {}
+      for _, img in ipairs(imgs) do
+        local label = "fig:" .. tostring(next_fig)
+        fig_labels[tostring(next_fig)] = label
+        next_fig = next_fig + 1
+        local basename = stringify(img.src):gsub("^.*[/\\]", "")
+        local src = basename:gsub("%.%w+$", "")
+        table.insert(figure_manifest, { stem = src, caption = "", label = label })
+        table.insert(panels, "\\begin{minipage}{" .. width .. "\\textwidth}\n  \\centering\n"
+          .. "  \\includegraphics[width=\\linewidth]{" .. src .. "}\n"
+          .. "  \\captionof{figure}{UNCAPTIONED FIGURE -- add a caption}\n"
+          .. "  \\label{" .. label .. "}\n\\end{minipage}")
+      end
+      table.insert(out, pandoc.RawBlock("latex",
+        "% TODO(figure source): " .. n .. " charts placed side by side with no captions in "
+        .. "the source -- each needs a source chart relinked (see resolve_figures.py) and a "
+        .. "real caption written by hand.\n"
+        .. "\\begin{figure}[htb]\n\\centering\n" .. table.concat(panels, "\n") .. "\n\\end{figure}"))
+      i = i + 1
       goto continue
     end
 

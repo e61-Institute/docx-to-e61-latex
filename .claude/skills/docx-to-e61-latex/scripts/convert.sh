@@ -101,10 +101,12 @@ fi
 echo "== extracting front matter =="
 python3 "$SKILL_DIR/scripts/extract_frontmatter.py" "$INPUT_DOCX" \
   --out "$OUTPUT_DIR/frontmatter.tex" \
-  --report "$OUTPUT_DIR/report_frontmatter.json"
+  --report "$OUTPUT_DIR/report_frontmatter.json" \
+  --boundary-out "$OUTPUT_DIR/frontmatter_boundary.txt"
 
 echo "== running pandoc + e61.lua =="
 E61_FIGURE_MANIFEST="$OUTPUT_DIR/figures_manifest.json" \
+E61_FRONTMATTER_BOUNDARY_FILE="$OUTPUT_DIR/frontmatter_boundary.txt" \
 pandoc -f docx -t latex \
   --lua-filter="$SKILL_DIR/scripts/lua/e61.lua" \
   --wrap=preserve \
