@@ -134,6 +134,19 @@ not "Data And Methodology".
 caps in the source even though the class uppercases automatically — that's a quirk of
 the example file, not a requirement; write appendix chapter titles in normal case.
 
+**Finding the appendix boundary in a Word draft.** Word has no "start the appendix here"
+feature a casual author would find, so `e61.lua` looks for the same kind of manual
+signal it uses for boxes: a plain paragraph starting with "Appendix" (e.g. "Appendix:
+Fiscal sustainability note") — confirmed on a real note that marked its appendix exactly
+this way, and referred forward to "the Appendix" in its own body prose. When found,
+everything from that paragraph to the end of the document is wrapped in `\appendix`, and
+every top-level (Word Heading 1) heading from there on becomes `\chapter{...}` instead of
+`\section{...}`. This is flagged with a `% TODO(appendix)` comment since the heuristic
+(a paragraph starting with the word "Appendix") could misfire on a body paragraph that
+happens to start a sentence that way — confirm it's really the right split point. If a
+draft has no such marker at all, its appendix (if any) needs to be identified and
+restructured by hand — there's no other reliable signal to detect it from.
+
 ## 8. Bibliography
 
 - Backend: `biblatex` + `biber`, style `apa`, `natbib=true`. Cite with `\parencite{key}`

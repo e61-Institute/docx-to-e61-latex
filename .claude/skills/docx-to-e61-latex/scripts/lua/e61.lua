@@ -399,8 +399,39 @@ local function process_blocks(blocks, meta_title)
 
   local out = {}
   local i = start
+  local in_appendix = false
   while i <= #blocks do
     local b = blocks[i]
+
+    -- ---- Appendix marker ----
+    -- Word has no "start the appendix here" feature a casual author would
+    -- find, so some authors mark it by hand with a plain paragraph reading
+    -- "Appendix: ..." or just "Appendix" -- confirmed on a real note that
+    -- did exactly this (and referred forward to "the Appendix" in its own
+    -- prose). Anchored to the start of the paragraph so it doesn't fire on
+    -- prose that merely mentions "the Appendix" mid-sentence.
+    if not in_appendix and (b.t == "Para" or b.t == "Plain") and stringify(b.content):match("^%s*Appendix%s*:?%s*.*$") then
+      in_appendix = true
+      table.insert(out, pandoc.RawBlock("latex",
+        "% TODO(appendix): everything from here to the end of the document was moved into "
+        .. "\\appendix based on a plain \"Appendix: ...\" marker paragraph in the source -- "
+        .. "confirm this is really where it should start.\n\\appendix"))
+      i = i + 1
+      goto continue
+    end
+
+    -- Inside the appendix, this class uses lettered \chapter headings, not
+    -- \section, for each top-level heading (see template-macros.md §7) --
+    -- pandoc's own writer has one fixed heading-level mapping for the
+    -- whole document, so a Header block can't just be left alone and
+    -- expected to come out differently past this point; it has to be
+    -- rewritten to raw LaTeX here instead.
+    if in_appendix and b.t == "Header" and b.level == 1 then
+      local title_latex = inlines_to_latex(b.content)
+      table.insert(out, pandoc.RawBlock("latex", "\\chapter{" .. title_latex .. "}"))
+      i = i + 1
+      goto continue
+    end
 
     -- ---- Figures ----
     local img = sole_image(b)
