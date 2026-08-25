@@ -36,11 +36,17 @@ else
 fi
 
 echo "== rasterising page 1 =="
+rm -f page1-*.png
 pdftoppm -png -r 150 -f 1 -l 1 main.pdf page1
-if [[ -f page1-1.png ]]; then
-  echo "wrote $BUILD_DIR/page1-1.png -- look at it before calling this conversion done."
+# pdftoppm zero-pads the page number to match the document's total page
+# count (page1-01.png for a 10-99 page doc, page1-001.png for 100+, etc.),
+# not always "page1-1.png" -- glob for whatever it actually produced rather
+# than assuming the unpadded name (confirmed missed on a real 12-page note).
+PAGE1_PNG=$(ls page1-*.png 2>/dev/null | head -1)
+if [[ -n "$PAGE1_PNG" ]]; then
+  echo "wrote $BUILD_DIR/$PAGE1_PNG -- look at it before calling this conversion done."
 else
-  echo "pdftoppm did not produce page1-1.png -- check main.pdf exists and is not empty." >&2
+  echo "pdftoppm did not produce a page1-*.png -- check main.pdf exists and is not empty." >&2
   exit 1
 fi
 

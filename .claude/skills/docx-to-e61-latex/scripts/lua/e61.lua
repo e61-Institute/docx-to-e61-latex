@@ -134,6 +134,7 @@ local fig_labels = {} -- number-in-source-order -> "fig:N"
 local tab_labels = {} -- number-in-source-order -> "tab:N"
 local next_fig = 1
 local next_tab = 1
+local next_box = 1
 
 -- One entry per figure, written out as JSON at the end so
 -- resolve_figures.py can match each extracted raster's caption against a
@@ -197,11 +198,28 @@ local function dress_numeric(latex)
   return latex
 end
 
+-- A plain l/c/r tabular column is horizontal mode -- a cell containing a
+-- list, or more than one block (multiple paragraphs), needs its own
+-- vertical-mode box or LaTeX fails outright ("Something's wrong--perhaps a
+-- missing \item"), confirmed on a real note's policy-options table where a
+-- cell held a bulleted list. Wrapping in \parbox sidesteps this regardless
+-- of the column's own alignment spec.
+local function cell_needs_parbox(cell)
+  if #cell.contents > 1 then return true end
+  local t = cell.contents[1] and cell.contents[1].t
+  return t == "BulletList" or t == "OrderedList" or t == "DefinitionList" or t == "BlockQuote"
+end
+
 local function render_row(cells, colspecs)
   local parts = {}
   local col_i = 1
   for _, cell in ipairs(cells) do
-    local latex = dress_numeric(blocks_to_latex(cell.contents))
+    local latex = blocks_to_latex(cell.contents)
+    if cell_needs_parbox(cell) then
+      latex = "\\parbox[t]{4cm}{" .. latex .. "}"
+    else
+      latex = dress_numeric(latex)
+    end
     local span = cell.col_span or 1
     if span > 1 then
       local align = align_letter(cell.alignment ~= "AlignDefault" and cell.alignment
@@ -215,11 +233,51 @@ local function render_row(cells, colspecs)
   return table.concat(parts, " & ") .. " \\\\"
 end
 
+-- Max plain-text length seen in each column (attributing a spanned cell's
+-- length to the span's first column -- an approximation, but fine for
+-- deciding "is this column prose or short data").
+local function max_col_text_len(tbl)
+  local maxlen = {}
+  for i = 1, #tbl.colspecs do maxlen[i] = 0 end
+  local function scan_row(row)
+    local col_i = 1
+    for _, cell in ipairs(row.cells) do
+      local len = #stringify(cell.contents)
+      if maxlen[col_i] and len > maxlen[col_i] then maxlen[col_i] = len end
+      col_i = col_i + (cell.col_span or 1)
+    end
+  end
+  for _, row in ipairs(tbl.head.rows) do scan_row(row) end
+  for _, body in ipairs(tbl.bodies) do
+    for _, row in ipairs(body.body) do scan_row(row) end
+  end
+  return maxlen
+end
+
 local function table_to_latex(tbl, caption_text, label, note_latex)
   local colspecs = tbl.colspecs
   local col_letters = {}
-  for _, spec in ipairs(colspecs) do
-    table.insert(col_letters, align_letter(spec[1]))
+  -- Plain l/c/r columns don't wrap -- fine for short numeric/text cells
+  -- (the common case), but a table with genuinely long prose cells
+  -- overflows the page outright (confirmed on a real note: a
+  -- scenario-description table ran 678pt past the text width). Switch the
+  -- whole table to wrapping p{} columns, sized proportionally to each
+  -- column's longest cell, whenever any column looks like prose.
+  local maxlen = max_col_text_len(tbl)
+  local any_wide, total = false, 0
+  for i = 1, #colspecs do
+    if maxlen[i] > 20 then any_wide = true end
+    total = total + math.max(maxlen[i], 1)
+  end
+  if any_wide then
+    for i = 1, #colspecs do
+      local frac = math.max(0.92 * (maxlen[i] / total), 0.08)
+      table.insert(col_letters, string.format(">{\\raggedright\\arraybackslash}p{%.2f\\textwidth}", frac))
+    end
+  else
+    for _, spec in ipairs(colspecs) do
+      table.insert(col_letters, align_letter(spec[1]))
+    end
   end
   local colspec_str = table.concat(col_letters, "")
 
@@ -261,7 +319,7 @@ end
 -- main block-level pass
 -- ------------------------------------------------------------------
 
-local function process_blocks(blocks)
+local function process_blocks(blocks, meta_title)
   -- Drop the leading front-matter blocks (title/author/key-points/JEL/
   -- acknowledgements) -- extract_frontmatter.py handles those separately,
   -- straight from the .docx. Real drafts routinely have substantial
@@ -303,29 +361,40 @@ local function process_blocks(blocks)
   end
 
   local start = 1
+  local found = false
   if boundary_text then
     for i, b in ipairs(blocks) do
       if (b.t == "Para" or b.t == "Plain" or b.t == "Header") and stringify(b.content) == boundary_text then
         start = i + 1
+        found = true
         break
       elseif (b.t == "BulletList" or b.t == "OrderedList") and list_contains_text(b, boundary_text) then
         start = i + 1
+        found = true
         break
       end
     end
   end
-  if start == 1 then
-    -- No boundary file, or its text wasn't found verbatim in pandoc's own
-    -- parse (can happen if pandoc renders the paragraph differently, e.g.
-    -- a hyperlink inside it) -- fall back to the old heuristic rather than
-    -- emitting front matter twice in the body.
-    if boundary_text then
-      io.stderr:write("e61.lua: could not find frontmatter boundary text " ..
-        "in pandoc's parse -- falling back to cutting at the first level-1 Header\n")
-    end
-    for i, b in ipairs(blocks) do
-      if b.t == "Header" and b.level == 1 then start = i; break end
-    end
+  if not found and boundary_text and meta_title and meta_title == boundary_text then
+    -- pandoc's docx reader can promote a "Title"-styled paragraph straight
+    -- into document metadata instead of leaving it as a body block at all
+    -- (confirmed: happened for a real note whose only front matter was its
+    -- title, with no subtitle/author/key-points/etc. to also match) -- if
+    -- the whole front-matter zone was just that title, there is nothing
+    -- left to drop, and start=1 (unchanged) is exactly correct, not a guess.
+    found = true
+  end
+  if not found and boundary_text then
+    -- Genuinely couldn't place it. Do NOT fall back to cutting at the first
+    -- level-1 Header here -- that was the original bug this boundary-text
+    -- approach replaced (it silently ate real body content on a real note
+    -- with no heading before its first section). Defaulting to "drop
+    -- nothing" risks the title/author appearing twice -- annoying and
+    -- visible -- which is a far safer failure mode than invisibly losing
+    -- real paragraphs, so that's the default here.
+    io.stderr:write("e61.lua: could not find frontmatter boundary text in pandoc's parse or " ..
+      "its metadata title -- not dropping any body blocks, so front matter may appear twice; " ..
+      "check the body manually.\n")
   end
 
   local out = {}
@@ -429,6 +498,60 @@ local function process_blocks(blocks)
         .. "the source -- each needs a source chart relinked (see resolve_figures.py) and a "
         .. "real caption written by hand.\n"
         .. "\\begin{figure}[htb]\n\\centering\n" .. table.concat(panels, "\n") .. "\n\\end{figure}"))
+      i = i + 1
+      goto continue
+    end
+
+    -- ---- Single-column "tables" that are actually a Boxx callout ----
+    -- A common Word authoring trick for a bordered/shaded callout box is a
+    -- single-cell table (Word has no plainer way to get a border+shading a
+    -- casual author would find) -- confirmed on a real note where two
+    -- distinct "Box N: ..." asides were both authored this way, each with
+    -- a heading paragraph *inside* the table cell. Rendering that as a data
+    -- table doesn't just look wrong, it doesn't compile: a heading command
+    -- and multi-paragraph content (itemize, footnotes) can't survive being
+    -- flattened into a single tabular cell. A genuine one-column data table
+    -- is rare enough in practice that this heuristic is safe.
+    if b.t == "Table" and #b.colspecs == 1 then
+      local cell_blocks = {}
+      local function add_row(row)
+        for _, cell in ipairs(row.cells) do
+          for _, blk in ipairs(cell.contents) do table.insert(cell_blocks, blk) end
+        end
+      end
+      for _, row in ipairs(b.head.rows) do add_row(row) end
+      for _, body in ipairs(b.bodies) do
+        for _, row in ipairs(body.body) do add_row(row) end
+      end
+
+      local title_text, body_blocks = nil, {}
+      for _, blk in ipairs(cell_blocks) do
+        if not title_text and blk.t == "Header" then
+          title_text = stringify(blk.content)
+        else
+          table.insert(body_blocks, blk)
+        end
+      end
+
+      -- The Boxx macro itself prints "Box N: <title>" -- strip a
+      -- "Box 1: "-style prefix from the extracted heading if present, so
+      -- it doesn't end up doubled ("Box 1: Box 1: ...").
+      local stripped_title = title_text
+      if title_text then
+        local rest = title_text:match("^%s*Box%s+%d+%s*[:%.%-–]?%s*(.*)$")
+        stripped_title = rest or title_text
+      end
+
+      local label = "box:" .. tostring(next_box)
+      next_box = next_box + 1
+      local title_latex = stripped_title and inlines_to_latex({ pandoc.Str(stripped_title) }) or ""
+
+      table.insert(out, pandoc.RawBlock("latex",
+        "% TODO(box): converted from a single-cell Word table -- confirm this reads correctly as a Boxx callout.\n"
+        .. "\\begin{Boxx}[label=" .. label .. "]{" .. title_latex .. "}"))
+      for _, blk in ipairs(body_blocks) do table.insert(out, blk) end
+      table.insert(out, pandoc.RawBlock("latex", "\\end{Boxx}"))
+
       i = i + 1
       goto continue
     end
@@ -541,7 +664,8 @@ end
 return {
   {
     Pandoc = function(doc)
-      doc.blocks = process_blocks(doc.blocks)
+      local meta_title = doc.meta and doc.meta.title and stringify(doc.meta.title) or nil
+      doc.blocks = process_blocks(doc.blocks, meta_title)
       write_figure_manifest(os.getenv("E61_FIGURE_MANIFEST") or "figures_manifest.json")
       return doc
     end

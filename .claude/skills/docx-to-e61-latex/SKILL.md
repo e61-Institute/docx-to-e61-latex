@@ -67,14 +67,24 @@ that isn't `booktabs`), stop and check the inventory first.
      text the extractor didn't recognise (title/subtitle/author/key
      points/JEL/acknowledgements). Read them and place them by hand in
      `frontmatter.tex` using the real macros from `template-macros.md` §1-2.
-   - **Boxes (`Boxx`/`summarybox`) are not auto-detected.** There's no reliable
-     docx-native signal for "this paragraph is an e61 callout box" — unlike a
-     figure or a table, Word has no equivalent element. Read the body for
-     anything that reads like a boxed callout (an in-text aside, a "Box 1:
-     ..." heading the author wrote by hand, a shaded/bordered paragraph) and
-     wrap it in `\begin{Boxx}[label=box:...]{Title}...\end{Boxx}` yourself —
-     this is exactly the kind of semantic judgement call scripted matching
-     can't make reliably, and you can.
+   - **Boxes (`Boxx`): one real docx-native signal is handled automatically,
+     everything else needs a manual read.** A single-column pandoc `Table`
+     (i.e. a single-cell Word table, with a heading paragraph inside the
+     cell for the title) is a common Word trick for a bordered/shaded
+     callout and `e61.lua` converts it straight into `\begin{Boxx}[label=
+     box:N]{Title}...\end{Boxx}` automatically — confirmed on a real note
+     where two distinct "Box N: ..." asides were both authored exactly this
+     way (rendering a genuine data table as `tabular` would have both looked
+     wrong *and* failed to compile: a heading command and multi-paragraph
+     content don't survive being flattened into one tabular cell). It's
+     still flagged with a `% TODO(box)` comment in `body.tex` since the
+     heuristic (any single-column table is a box) could misfire on a
+     genuine one-column data table — check it reads right. For anything
+     else that reads like a boxed callout but *isn't* a single-cell table
+     (an in-text aside, a shaded paragraph, a "Box 1: ..." heading with no
+     table at all), there's no other reliable docx-native signal — read the
+     body and wrap it in `\begin{Boxx}[label=box:...]{Title}...\end{Boxx}`
+     by hand.
    - `report_figures.json` — anything `UNRESOLVED` is using the embedded
      raster as a placeholder, with a `% TODO(figure source)` comment already
      sitting above its `\includegraphics` in `body.tex`. Don't clear a TODO by

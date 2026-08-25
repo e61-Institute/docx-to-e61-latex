@@ -11,6 +11,11 @@
 \usepackage{prettyneq}  % fixes \neq spacing -- keep even if this note has no visible equations
 \usepackage{cleveref}   % \Cref{fig:...}/\Cref{tab:...} -- NOT loaded by the .cls itself,
                          % see references/template-macros.md §3. Boxes use plain \ref (§2).
+\usepackage{longtable}  % safety net: e61.lua rewrites top-level tables to booktabs, but a
+                         % table nested inside a Boxx (from a single-cell-table box in the
+                         % source) isn't re-processed and falls through as pandoc's raw
+                         % longtable output -- this package just needs to be present, the
+                         % .cls doesn't load it itself.
 
 \pagestyle{e61-research-note}
 

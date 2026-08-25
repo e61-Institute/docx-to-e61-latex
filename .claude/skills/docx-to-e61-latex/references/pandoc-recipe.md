@@ -47,6 +47,20 @@ Confirmed by running the baseline conversion (no filter) on a test draft:
    `***`). A note paragraph immediately following the table (e.g. "Note: * p<0.1...") is
    folded into the table as a `\multicolumn{n}{l}{...}` footer row, matching the
    `research_note.tex` example table, rather than left as a stray paragraph after it.
+   Plain non-wrapping `l`/`c`/`r` columns are fine for short numeric/text cells (the
+   common case), but a table with genuinely long prose cells overflows the page outright
+   with them — confirmed on a real note where a scenario-description table ran 678pt past
+   the text width. Whenever any column's longest cell exceeds ~20 characters, the whole
+   table switches to wrapping `>{\raggedright\arraybackslash}p{width}` columns instead,
+   sized proportionally to each column's longest cell. A single-column table (one cell per
+   row) is treated as a `Boxx` callout instead of a data table — see `SKILL.md`'s box
+   handling — since that's a common Word trick for a bordered/shaded box, and a genuine
+   one-column data table is rare enough that the heuristic is safe.
+   A table nested inside a `Boxx` (i.e. inside another table's cell) is **not**
+   re-processed by this pass — it falls through as pandoc's own raw `longtable` output,
+   which is why `assets/main.tex` loads `longtable` even though the `.cls` doesn't: without
+   it, that fallback fails to compile outright rather than just looking different from the
+   rest of the note's tables.
 
 4. **Cross-reference prose is dead text.** "Figure 1 shows...", "(Figure 2)", "see Table 1"
    survive as literal numerals with no link to the actual float. The filter runs a second
